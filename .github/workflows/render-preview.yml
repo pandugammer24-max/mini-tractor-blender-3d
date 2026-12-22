@@ -1,0 +1,71 @@
+name: "1. Render 4 Preview Test Frames"
+
+on:
+  workflow_dispatch:
+    inputs:
+      samples:
+        description: "Cycles samples per frame (32 = fast test, 64 = cleaner preview)"
+        required: false
+        default: "48"
+        type: string
+
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install headless Blender & FFmpeg dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libxi6 libxxf86vm1 libxfixes3 libxrender1 libxkbcommon0 libsm6 libgl1 libgomp1 ffmpeg xz-utils
+
+      - name: Cache Blender 4.2.9 LTS
+        id: cache-blender
+        uses: actions/cache@v4
+        with:
+          path: ~/blender-4.2.9
+          key: blender-4.2.9-linux-x64
+
+      - name: Download Blender 4.2.9 LTS
+        if: steps.cache-blender.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/blender-4.2.9
+          curl -fsSL "https://download.blender.org/release/Blender4.2/blender-4.2.9-linux-x64.tar.xz" \
+            | tar -xJ --strip-components=1 -C ~/blender-4.2.9
+
+      - name: Cache Poly Haven CC0 PBR assets
+        uses: actions/cache@v4
+        with:
+          path: assets/pbr
+          key: polyhaven-pbr-v1
+
+      - name: Fetch Poly Haven CC0 PBR textures, HDRI & 3D boulder
+        run: python3 scripts/fetch_assets.py --out-dir assets/pbr
+
+      - name: Render 4 hero preview frames (Scenes 1, 2, 4, 6)
+        run: |
+          mkdir -p renders
+          ~/blender-4.2.9/blender --background --python scripts/build_diorama.py -- \
+            --assets-dir assets/pbr \
+            --out-dir renders \
+            --samples "${{ inputs.samples }}" \
+            --device CPU \
+            --render-frames 30,450,1080,1590
+
+      - name: Build 2x2 preview comparison grid
+        run: |
+          ffmpeg -y -i renders/frame_0030.png -i renders/frame_0450.png \
+            -i renders/frame_1080.png -i renders/frame_1590.png \
+            -filter_complex "xstack=inputs=4:layout=0_0|w0_0|0_h0|w0_h0,scale=1920:-1" \
+            renders/preview-grid.png
+          ls -lh renders/
+
+      - name: Upload preview frames artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: preview-frames
+          path: renders/*.png
+          retention-days: 14

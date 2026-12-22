@@ -1,0 +1,17 @@
+# Downloaded CC0 PBR assets (fetched automatically by scripts/fetch_assets.py)
+assets/pbr/
+
+# Render outputs & intermediate Blender files
+renders/
+*.blend
+*.blend1
+*.mp4
+test-mix.mp3
+
+# Python cache
+__pycache__/
+*.py[cod]
+
+# OS files
+.DS_Store
+Thumbs.db

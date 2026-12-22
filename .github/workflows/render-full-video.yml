@@ -1,0 +1,112 @@
+name: "2. Render Full 60s 3D Video (Parallel + Audio)"
+
+on:
+  workflow_dispatch:
+    inputs:
+      samples:
+        description: "Cycles samples per frame (32 = faster, 48 = balanced, 64 = high)"
+        required: false
+        default: "48"
+        type: string
+
+jobs:
+  render_chunk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        chunk: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install headless Blender dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libxi6 libxxf86vm1 libxfixes3 libxrender1 libxkbcommon0 libsm6 libgl1 libgomp1 xz-utils
+
+      - name: Cache Blender 4.2.9 LTS
+        id: cache-blender
+        uses: actions/cache@v4
+        with:
+          path: ~/blender-4.2.9
+          key: blender-4.2.9-linux-x64
+
+      - name: Download Blender 4.2.9 LTS
+        if: steps.cache-blender.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/blender-4.2.9
+          curl -fsSL "https://download.blender.org/release/Blender4.2/blender-4.2.9-linux-x64.tar.xz" \
+            | tar -xJ --strip-components=1 -C ~/blender-4.2.9
+
+      - name: Cache Poly Haven CC0 PBR assets
+        uses: actions/cache@v4
+        with:
+          path: assets/pbr
+          key: polyhaven-pbr-v1
+
+      - name: Fetch Poly Haven CC0 PBR textures, HDRI & 3D boulder
+        run: python3 scripts/fetch_assets.py --out-dir assets/pbr
+
+      - name: Render chunk ${{ matrix.chunk }} (120 frames)
+        run: |
+          START=$(( ${{ matrix.chunk }} * 120 + 1 ))
+          END=$(( (${{ matrix.chunk }} + 1) * 120 ))
+          echo "Rendering frames ${START}..${END}"
+          mkdir -p renders
+          ~/blender-4.2.9/blender --background --python scripts/build_diorama.py -- \
+            --assets-dir assets/pbr \
+            --out-dir renders \
+            --samples "${{ inputs.samples }}" \
+            --device CPU \
+            --start "${START}" \
+            --end "${END}"
+
+      - name: Upload rendered frames chunk
+        uses: actions/upload-artifact@v4
+        with:
+          name: frames-chunk-${{ matrix.chunk }}
+          path: renders/frame_*.png
+          retention-days: 3
+
+  assemble:
+    needs: render_chunk
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install FFmpeg
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg
+
+      - name: Download all 15 frame chunks into renders/
+        uses: actions/download-artifact@v4
+        with:
+          pattern: frames-chunk-*
+          path: renders
+          merge-multiple: true
+
+      - name: Verify frame count
+        run: |
+          COUNT=$(ls renders/frame_*.png | wc -l)
+          echo "Collected ${COUNT} rendered frames"
+          test "${COUNT}" -eq 1800
+
+      - name: Stitch frames & mix BGM + SFX into ready-to-upload MP4
+        run: |
+          python3 scripts/mix_audio.py \
+            --frames renders/frame_%04d.png \
+            --audio-dir assets/audio \
+            --output mini-tractor-bridge-3d-blender.mp4
+          ffprobe -v error -show_format -show_streams mini-tractor-bridge-3d-blender.mp4
+
+      - name: Upload final 60s 3D MP4
+        uses: actions/upload-artifact@v4
+        with:
+          name: mini-tractor-bridge-3d-blender-mp4
+          path: mini-tractor-bridge-3d-blender.mp4
+          retention-days: 30
