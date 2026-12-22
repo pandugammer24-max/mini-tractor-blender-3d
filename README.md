@@ -18,7 +18,7 @@ A complete **Zero-Time-Waste** real 3D diorama rendering pipeline built for **Bl
 1. Create a new **Public** repository on GitHub named `mini-tractor-blender-3d` (leave README/.gitignore unchecked).
 2. Run inside this folder:
 ```bash
-git remote add origin https://github.com/YOUR_USERNAME/mini-tractor-blender-3d.git
+git remote add origin https://github.com/pandugammer24-max/mini-tractor-blender-3d.git
 git push -u origin main
 ```
 
