@@ -55,7 +55,8 @@ SFX_CUES = [
 ]
 
 
-def build_ffmpeg_cmd(audio_dir: Path, output_path: Path, frames_pattern: str = "", audio_only: bool = False):
+def build_ffmpeg_cmd(audio_dir: Path, output_path: Path, frames_pattern: str = "",
+                     fps: int = 30, upscale_1080p: bool = False, audio_only: bool = False):
     bgm_path = audio_dir / "bgm" / "main-bgm.mp3"
     sfx_dir = audio_dir / "sfx"
     if not bgm_path.exists():
@@ -63,7 +64,7 @@ def build_ffmpeg_cmd(audio_dir: Path, output_path: Path, frames_pattern: str = "
 
     cmd = ["ffmpeg", "-y"]
     if not audio_only:
-        cmd += ["-framerate", "30", "-start_number", "1", "-i", frames_pattern]
+        cmd += ["-framerate", str(fps), "-start_number", "1", "-i", frames_pattern]
         bgm_idx = 1
     else:
         bgm_idx = 0
@@ -100,15 +101,15 @@ def build_ffmpeg_cmd(audio_dir: Path, output_path: Path, frames_pattern: str = "
     if audio_only:
         cmd += ["-map", "[a_out]", "-t", str(DURATION_S), "-c:a", "libmp3lame", "-b:a", "192k", str(output_path)]
     else:
+        cmd += ["-map", "0:v:0", "-map", "[a_out]", "-t", str(DURATION_S)]
+        if upscale_1080p:
+            cmd += ["-vf", "scale=1920:1080:flags=lanczos"]
         cmd += [
-            "-map", "0:v:0",
-            "-map", "[a_out]",
-            "-t", str(DURATION_S),
             "-c:v", "libx264",
             "-crf", "18",
             "-preset", "medium",
             "-pix_fmt", "yuv420p",
-            "-r", "30",
+            "-r", str(fps),
             "-c:a", "aac",
             "-b:a", "192k",
             "-ar", "48000",
@@ -121,6 +122,8 @@ def build_ffmpeg_cmd(audio_dir: Path, output_path: Path, frames_pattern: str = "
 def main() -> int:
     p = argparse.ArgumentParser(description="Stitch Blender frames + BGM + SFX into MP4.")
     p.add_argument("--frames", default="renders/frame_%04d.png")
+    p.add_argument("--fps", type=int, default=30)
+    p.add_argument("--upscale-1080p", action="store_true", help="Lanczos-upscale rendered frames to 1920x1080")
     p.add_argument("--audio-dir", default="assets/audio")
     p.add_argument("--output", default="mini-tractor-bridge-3d-blender.mp4")
     p.add_argument("--audio-only-test", default="", help="Write mixed audio test MP3 without video frames")
@@ -132,7 +135,10 @@ def main() -> int:
         cmd = build_ffmpeg_cmd(audio_dir, out_p, audio_only=True)
     else:
         out_p = Path(args.output).resolve()
-        cmd = build_ffmpeg_cmd(audio_dir, out_p, frames_pattern=args.frames, audio_only=False)
+        cmd = build_ffmpeg_cmd(
+            audio_dir, out_p, frames_pattern=args.frames,
+            fps=args.fps, upscale_1080p=args.upscale_1080p, audio_only=False,
+        )
 
     print(f"Running FFmpeg -> {out_p} ...")
     res = subprocess.run(cmd)
