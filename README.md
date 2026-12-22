@@ -1,5 +1,10 @@
 # Mini Tractor Bridge 3D — Blender 4.2 Cycles (GitHub Actions + Free Colab GPU)
 
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/pandugammer24-max/mini-tractor-blender-3d/blob/main/render_colab_gpu.ipynb)
+
+**1-Click Google Colab Free T4 GPU Link:**  
+https://colab.research.google.com/github/pandugammer24-max/mini-tractor-blender-3d/blob/main/render_colab_gpu.ipynb
+
 A complete **Zero-Time-Waste** real 3D diorama rendering pipeline built for **Blender 4.2.9 LTS Cycles** with:
 - Real **CC0 Poly Haven 2K PBR textures** (`coast_sand_01`, `red_brick`, `brushed_concrete`, `oak_wood_planks`), sunny HDRI lighting (`citrus_orchard_puresky`), and photoscanned 3D boulders (`boulder_01`) — downloaded automatically by `scripts/fetch_assets.py`.
 - **AgX** color management + **OpenImageDenoise** + **DSLR 50mm f/2.8 shallow depth-of-field** macro camera.

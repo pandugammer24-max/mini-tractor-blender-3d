@@ -290,11 +290,14 @@ def make_water_mat():
     mat.use_nodes = True
     nt = mat.node_tree
     bsdf = nt.nodes["Principled BSDF"]
-    bsdf.inputs["Base Color"].default_value = (0.09, 0.52, 0.72, 1.0)
-    bsdf.inputs["Roughness"].default_value = 0.06
+    # Glossy reflective turquoise water (3-4x faster than refractive glass on CPU & GPU!)
+    bsdf.inputs["Base Color"].default_value = (0.05, 0.44, 0.64, 1.0)
+    bsdf.inputs["Roughness"].default_value = 0.05
     bsdf.inputs["IOR"].default_value = 1.333
-    bsdf.inputs["Transmission Weight"].default_value = 0.86
-    bsdf.inputs["Specular IOR Level"].default_value = 0.65
+    bsdf.inputs["Transmission Weight"].default_value = 0.0
+    bsdf.inputs["Coat Weight"].default_value = 1.0
+    bsdf.inputs["Coat Roughness"].default_value = 0.04
+    bsdf.inputs["Specular IOR Level"].default_value = 0.85
 
     tc = nt.nodes.new("ShaderNodeTexCoord")
     mp = nt.nodes.new("ShaderNodeMapping")
@@ -379,10 +382,10 @@ def setup_world_and_render(assets_dir: Path, samples: int, device: str, res_x: i
     scene.cycles.adaptive_threshold = 0.02
     scene.cycles.use_denoising = True
     scene.cycles.denoiser = "OPENIMAGEDENOISE"
-    scene.cycles.max_bounces = 6
-    scene.cycles.diffuse_bounces = 3
-    scene.cycles.glossy_bounces = 3
-    scene.cycles.transmission_bounces = 4
+    scene.cycles.max_bounces = 4
+    scene.cycles.diffuse_bounces = 2
+    scene.cycles.glossy_bounces = 2
+    scene.cycles.transmission_bounces = 2
     scene.cycles.transparent_max_bounces = 4
 
     if device == "GPU":
@@ -742,23 +745,23 @@ def build_cement_mixer(mats, col):
     # Power cable
     add_cyl("SwWire", 0.025, 1.05, (-0.58, -0.32, 0.05), mats["rubber"], col, rot=(0, math.pi / 2, 0.44), verts=10, bevel=0.0, parent=root)
 
-    # Wet pour stream ribbon
-    pour_stream = add_cyl("PourStream", 0.16, 1.55, (-0.98, 0.0, 0.52), mats["concrete_wet"], col, rot=(0, -0.96, 0), verts=18, bevel=0.03, parent=root)
+    # Wet pour stream ribbon connecting mixer mouth cleanly onto right edge of concrete bed
+    pour_stream = add_cyl("PourStream", 0.15, 1.45, (-0.92, 0.10, 0.46), mats["concrete_wet"], col, rot=(0, -0.82, 0), verts=18, bevel=0.03, parent=root)
     return root, drum_tilt, drum_spin, red_sw, led_off, led_on, pour_stream
 
 
 def build_peanut_worker(name, x, y, hat_mat, boot_mat, mats, col):
     root = make_empty(name, (x, y, 0.0), col)
-    # Wire legs & boots
-    for sy in (-0.11, 0.11):
-        add_cyl(f"{name}_Leg_{sy}", 0.026, 0.34, (0, sy, 0.18), mats["rubber"], col, verts=10, bevel=0.0, parent=root)
-        add_sphere(f"{name}_Boot_{sy}", 0.075, (0.04, sy, 0.05), boot_mat, col, scale=(1.4, 0.8, 0.65), parent=root)
+    # Wire legs & boots along ±X (facing camera on -Y!)
+    for sx in (-0.11, 0.11):
+        add_cyl(f"{name}_Leg_{sx}", 0.026, 0.34, (sx, 0, 0.18), mats["rubber"], col, verts=10, bevel=0.0, parent=root)
+        add_sphere(f"{name}_Boot_{sx}", 0.075, (sx, -0.04, 0.05), boot_mat, col, scale=(0.8, 1.4, 0.65), parent=root)
     # Two-lobed sculpted peanut shell
     add_sphere(f"{name}_Belly", 0.23, (0, 0, 0.48), mats["peanut"], col, scale=(0.95, 0.95, 1.15), segs=24, rings=16, parent=root)
     add_sphere(f"{name}_Head", 0.25, (0, 0, 0.86), mats["peanut"], col, scale=(0.95, 0.95, 1.06), segs=24, rings=16, parent=root)
-    # Wire arms
-    for sy in (-0.28, 0.28):
-        add_cyl(f"{name}_Arm_{sy}", 0.024, 0.36, (0.02, sy, 0.58), mats["rubber"], col, rot=(0.45 * (1 if sy > 0 else -1), 0, 0), verts=10, bevel=0.0, parent=root)
+    # Wire arms angled cleanly outward along ±X
+    for sx in (-0.28, 0.28):
+        add_cyl(f"{name}_Arm_{sx}", 0.024, 0.36, (sx, 0, 0.58), mats["rubber"], col, rot=(0, 0.55 if sx < 0 else -0.55, 0), verts=10, bevel=0.0, parent=root)
     # Construction hard hat / cap
     bpy.ops.mesh.primitive_uv_sphere_add(segments=24, ring_count=12, radius=0.265, location=(0, 0, 0.98))
     hat = bpy.context.active_object
@@ -768,7 +771,7 @@ def build_peanut_worker(name, x, y, hat_mat, boot_mat, mats, col):
     set_smooth(hat)
     link_to_col(hat, col)
     hat.parent = root
-    add_cyl(f"{name}_HatBrim", 0.31, 0.04, (0.04, 0, 0.96), hat_mat, col, verts=24, bevel=0.01, parent=root)
+    add_cyl(f"{name}_HatBrim", 0.31, 0.04, (0, -0.04, 0.96), hat_mat, col, verts=24, bevel=0.01, parent=root)
 
     # Glossy 3D cartoon eyes facing camera (-Y side)
     for sx in (-0.09, 0.09):
@@ -815,6 +818,7 @@ def build_bridge(mats, col):
         pipes.append(p)
 
     concrete = add_box("ConcreteSlab", (4.35, 2.08, 0.36), (0, 0, -0.04), mats["concrete_wet"], col, bevel=0.04)
+    mortar_bed = add_box("MortarBed", (4.25, 1.98, 0.12), (0, 0, 0.14), mats["concrete"], col, bevel=0.02)
 
     bricks = []
     # 12 pier foundation bricks (6 left, 6 right)
@@ -825,12 +829,12 @@ def build_bridge(mats, col):
                 bz = -0.18 + row * 0.19
                 by = -0.66 + k * 0.66
                 bricks.append(add_box(f"Brick_Pier_{len(bricks)}", (0.48, 0.60, 0.17), (bx, by, bz), mats["brick"], col, bevel=0.018))
-    # 18 arched roadway deck bricks (6 across x 3 wide)
+    # 18 arched roadway deck bricks (widened for solid gapless roadway!)
     for ix in range(6):
         for iy in range(3):
             bx = -1.78 + ix * 0.71
             arch = math.cos((bx / 2.25) * (math.pi / 2)) * 0.14
-            bricks.append(add_box(f"Brick_Deck_{len(bricks)}", (0.67, 0.58, 0.16), (bx, -0.60 + iy * 0.60, 0.18 + arch), mats["brick"], col, bevel=0.018))
+            bricks.append(add_box(f"Brick_Deck_{len(bricks)}", (0.73, 0.66, 0.16), (bx, -0.60 + iy * 0.60, 0.18 + arch), mats["brick"], col, bevel=0.018))
     # 12 arched parapet side bricks (6 front, 6 back)
     for sy in (-0.98, 0.98):
         for ix in range(6):
@@ -846,7 +850,7 @@ def build_bridge(mats, col):
         rails.append(add_box(f"RailTop_{sy}", (3.92, 0.09, 0.09), (0, sy, 0.94), mats["wood"], col, bevel=0.012))
         rails.append(add_box(f"RailMid_{sy}", (3.92, 0.08, 0.08), (0, sy, 0.72), mats["wood"], col, bevel=0.012))
 
-    return pipes, concrete, bricks, rails
+    return pipes, concrete, mortar_bed, bricks, rails
 
 
 # ── Complete 60s Animation Keyframes (Frames 1–1800) ──────────────────────────
@@ -857,13 +861,15 @@ def animate_all(actors):
     chief, helper = actors["workers"]
     croc, jaw_u, jaw_l = actors["croc"]
     raft = actors["raft"]
-    pipes, concrete, bricks, rails = actors["bridge"]
+    pipes, concrete, mortar_bed, bricks, rails = actors["bridge"]
     cam, focus = actors["camera"]
 
-    # Default cargo/bridge visibility
+    # Default visibility for clean scene isolation
     key_vis(c_dirt, 1, False)
     key_vis_tree(c_pipes, 1, False)
     key_vis_tree(c_bricks, 1, False)
+    key_vis_tree(ex, 1, False)
+    key_vis_tree(mx, 1, False)
     key_vis(ex_pipe, 1, False)
     key_vis(pour, 1, False)
     key_vis(led_on, 1, False)
@@ -871,17 +877,19 @@ def animate_all(actors):
     for p in pipes:
         key_vis(p, 1, False)
     key_vis(concrete, 1, False)
+    key_vis(mortar_bed, 1, False)
     for b in bricks:
         key_vis(b, 1, False)
     for r in rails:
         key_vis(r, 1, False)
 
     # ── SCENE 1 (1–300): Crocodile River Danger ──
-    key_loc(cam, 1, (-1.8, -11.4, 5.8))
-    key_loc(focus, 1, (-0.8, 0.0, 0.3))
-    key_loc(cam, 140, (-1.2, -9.2, 4.4))
-    key_loc(focus, 140, (-0.5, 0.2, 0.2))
-    key_loc(cam, 300, (-1.4, -9.4, 4.6))
+    key_loc(cam, 1, (-2.5, -12.6, 6.1))
+    key_loc(focus, 1, (-1.5, 0.0, 0.35))
+    key_loc(cam, 140, (-2.0, -10.8, 5.0))
+    key_loc(focus, 140, (-1.2, 0.1, 0.25))
+    key_loc(cam, 300, (-2.0, -10.8, 5.0))
+    key_loc(focus, 300, (-1.2, 0.1, 0.25))
 
     key_loc(tr, 1, (-4.9, 0.0, 0.0))
     key_loc(tr, 130, (-2.85, 0.0, 0.0))
@@ -893,16 +901,19 @@ def animate_all(actors):
         key_rot(w, 130, (0, 5.5, 0))
         key_rot(w, 200, (0, 3.2, 0))
 
-    # Raft bob
+    # Raft bob (visible only in Scene 1)
+    key_vis_tree(raft, 1, True)
     key_loc(raft, 1, (-0.55, 0.25, WATER_Z + 0.04))
     key_loc(raft, 150, (-0.55, 0.25, WATER_Z + 0.09))
     key_loc(raft, 300, (-0.55, 0.25, WATER_Z + 0.04))
+    key_vis_tree(raft, 301, False)
 
     # Crocodile lurks & snaps at frame 144
     key_loc(croc, 1, (0.65, 1.35, WATER_Z - 0.04))
     key_loc(croc, 128, (0.65, 1.35, WATER_Z - 0.04))
     key_loc(croc, 144, (0.15, 0.20, WATER_Z + 0.04))
     key_loc(croc, 175, (0.55, 1.15, WATER_Z - 0.04))
+    key_loc(croc, 300, (0.55, 1.15, WATER_Z - 0.04))
     key_rot(jaw_u, 130, (0, 0, 0))
     key_rot(jaw_u, 144, (0, -0.58, 0))
     key_rot(jaw_u, 162, (0, 0.0, 0))
@@ -910,15 +921,17 @@ def animate_all(actors):
     key_rot(jaw_l, 144, (0, 0.34, 0))
     key_rot(jaw_l, 162, (0, 0.0, 0))
 
-    # Peanut workers jump in shock
-    key_loc(chief, 1, (-2.55, -1.05, 0.0))
-    key_loc(helper, 1, (-3.15, -1.35, 0.0))
-    key_loc(chief, 142, (-2.55, -1.05, 0.0))
-    key_loc(chief, 154, (-2.55, -1.05, 0.58))
-    key_loc(chief, 172, (-2.55, -1.05, 0.0))
-    key_loc(helper, 145, (-3.15, -1.35, 0.0))
-    key_loc(helper, 158, (-3.15, -1.35, 0.48))
-    key_loc(helper, 176, (-3.15, -1.35, 0.0))
+    # Peanut workers jump in shock (held cleanly at 300)
+    key_loc(chief, 1, (-2.45, -1.05, 0.0))
+    key_loc(helper, 1, (-3.25, -1.35, 0.0))
+    key_loc(chief, 142, (-2.45, -1.05, 0.0))
+    key_loc(chief, 154, (-2.45, -1.05, 0.58))
+    key_loc(chief, 172, (-2.45, -1.05, 0.0))
+    key_loc(chief, 300, (-2.45, -1.05, 0.0))
+    key_loc(helper, 145, (-3.25, -1.35, 0.0))
+    key_loc(helper, 158, (-3.25, -1.35, 0.48))
+    key_loc(helper, 176, (-3.25, -1.35, 0.0))
+    key_loc(helper, 300, (-3.25, -1.35, 0.0))
 
     # ── SCENE 2 (301–600): Excavator Digs & Fills Trailer ──
     key_loc(cam, 301, (-3.6, -9.0, 4.4))
@@ -926,13 +939,22 @@ def animate_all(actors):
     key_loc(cam, 600, (-2.8, -8.8, 4.5))
     key_loc(focus, 600, (-2.6, 0.2, 0.35))
 
+    key_vis_tree(ex, 301, True)
+    key_vis(ex_pipe, 301, False)
     key_loc(tr, 301, (-4.9, -1.15, 0.0))
     key_loc(tr, 540, (-4.9, -1.15, 0.0))
     key_loc(tr, 600, (-6.2, -1.15, 0.0))
     key_loc(ex, 301, (-4.1, 0.95, 0.0))
     key_loc(ex, 360, (-2.85, 0.85, 0.0))
     key_loc(ex, 600, (-2.85, 0.85, 0.0))
-    key_loc(croc, 301, (0.55, 2.75, WATER_Z - 0.04))
+    # Hold crocodile cleanly upstream through S02-S05 (frames 301..1500)
+    key_loc(croc, 301, (0.45, 2.85, WATER_Z - 0.04))
+    key_loc(croc, 1500, (0.45, 2.85, WATER_Z - 0.04))
+    # Hold peanut workers firmly on left riverbank during S02
+    key_loc(chief, 301, (-2.45, -1.55, 0.0))
+    key_loc(chief, 600, (-2.45, -1.55, 0.0))
+    key_loc(helper, 301, (-3.55, -1.85, 0.0))
+    key_loc(helper, 600, (-3.55, -1.85, 0.0))
 
     # Articulated scoop-swing-dump cycle #1 (360..465) & #2 (465..555)
     for base_f in (360, 465):
@@ -955,6 +977,10 @@ def animate_all(actors):
     key_loc(tr, 601, (-5.4, 0.0, 0.0))
     key_loc(tr, 660, (-3.6, 0.0, 0.0))
     key_loc(tr, 900, (-3.6, 0.0, 0.0))
+    key_loc(chief, 601, (-2.45, -1.35, 0.0))
+    key_loc(chief, 900, (-2.45, -1.35, 0.0))
+    key_loc(helper, 601, (-3.45, -1.55, 0.0))
+    key_loc(helper, 900, (-3.45, -1.55, 0.0))
     key_vis_tree(c_pipes, 601, True)
     key_vis_tree(c_pipes, 705, False)
     key_rot(bed, 665, (0, 0, 0))
@@ -969,14 +995,31 @@ def animate_all(actors):
         key_loc(pipes[idx], drop_f + 12, (0, [-0.68, 0.0, 0.68][idx], -0.40))
 
     # ── SCENE 4 (901–1200): Green Cement Mixer & Wet Pour ──
-    key_loc(cam, 901, (1.8, -8.0, 3.8))
+    key_loc(cam, 901, (1.8, -8.2, 3.8))
     key_loc(focus, 901, (2.2, 0.0, 0.35))
-    key_loc(cam, 1080, (1.4, -7.2, 3.4))
+    key_loc(cam, 1080, (1.4, -7.8, 3.6))
     key_loc(focus, 1080, (1.8, -0.1, 0.30))
-    key_loc(cam, 1200, (1.2, -7.8, 3.8))
+    key_loc(cam, 1200, (1.2, -8.0, 3.8))
+    key_loc(focus, 1200, (1.8, -0.1, 0.30))
 
-    key_loc(helper, 901, (2.55, -1.25, 0.0))
-    key_loc(chief, 901, (4.35, -1.10, 0.0))
+    # Show entire cement mixer tree for Scene 4 only, keeping led_on & pour hidden initially
+    key_vis_tree(mx, 901, True)
+    key_vis(led_on, 901, False)
+    key_vis(led_off, 901, True)
+    key_vis(pour, 901, False)
+
+    # Park excavator neatly out of the way on left bank during S04-S05
+    key_loc(ex, 901, (-5.2, 1.75, 0.0))
+    key_loc(ex, 1500, (-5.2, 1.75, 0.0))
+    key_rot(ex_boom, 901, (0, -0.85, 0))
+    key_rot(ex_stick, 901, (0, 1.25, 0))
+    key_rot(ex_bkt, 901, (0, -0.35, 0))
+
+    # Helper stands clearly beside DIY switch box, Chief separated behind-right
+    key_loc(helper, 901, (2.40, -1.45, 0.0))
+    key_loc(helper, 1200, (2.40, -1.45, 0.0))
+    key_loc(chief, 901, (4.45, 0.85, 0.0))
+    key_loc(chief, 1200, (4.45, 0.85, 0.0))
 
     # Red DIY rocker switch flips ON at frame 938
     key_rot(red_sw, 934, (0, -0.35, 0))
@@ -984,7 +1027,7 @@ def animate_all(actors):
     key_vis(led_off, 938, False)
     key_vis(led_on, 938, True)
 
-    # Drum spins & tilts to pour wet concrete
+    # Drum spins & tilts to pour wet concrete growing from RIGHT bank leftward
     key_rot(mx_spin, 938, (0, 0, 0))
     key_rot(mx_spin, 1180, (0, 0, math.pi * 16))
     key_rot(mx_tilt, 1030, (0, 0, 0))
@@ -994,10 +1037,14 @@ def animate_all(actors):
     key_vis(pour, 1038, True)
     key_vis(pour, 1142, False)
     key_vis(concrete, 1042, True)
-    concrete.scale = (0.05, 1, 1)
+    concrete.scale = (0.04, 1, 1)
+    concrete.location = (2.06, 0.0, -0.04)
     concrete.keyframe_insert(data_path="scale", frame=1042)
+    concrete.keyframe_insert(data_path="location", frame=1042)
     concrete.scale = (1.0, 1, 1)
+    concrete.location = (0.0, 0.0, -0.04)
     concrete.keyframe_insert(data_path="scale", frame=1160)
+    concrete.keyframe_insert(data_path="location", frame=1160)
 
     # ── SCENE 5 (1201–1500): 42 Bricks + Guardrails Montage ──
     key_loc(cam, 1201, (-0.8, -8.5, 4.3))
@@ -1008,7 +1055,12 @@ def animate_all(actors):
     key_loc(tr, 1201, (-3.9, 0.0, 0.0))
     key_vis_tree(c_bricks, 1201, True)
     key_vis_tree(c_bricks, 1360, False)
-    key_vis(mx, 1201, False)
+    key_vis_tree(mx, 1201, False)
+    key_vis(mortar_bed, 1226, True)
+    key_loc(chief, 1201, (-2.55, -1.45, 0.0))
+    key_loc(chief, 1500, (-2.55, -1.45, 0.0))
+    key_loc(helper, 1201, (2.55, -1.45, 0.0))
+    key_loc(helper, 1500, (2.55, -1.45, 0.0))
 
     for i, b in enumerate(bricks):
         bf = 1226 + int(i * 4.2)
@@ -1025,15 +1077,15 @@ def animate_all(actors):
         key_loc(r, rf + 7, (r.location.x, r.location.y, tz))
 
     # ── SCENE 6 (1501–1800): Victory Crossing & Grand Pull-Back ──
-    key_loc(cam, 1501, (-0.8, -8.8, 4.2))
+    key_loc(cam, 1501, (-0.8, -9.2, 4.3))
     key_loc(focus, 1501, (-0.2, 0.0, 0.35))
-    key_loc(cam, 1660, (1.4, -9.2, 4.4))
+    key_loc(cam, 1660, (1.4, -9.6, 4.5))
     key_loc(focus, 1660, (1.0, 0.0, 0.35))
     key_loc(cam, 1800, (0.0, -13.2, 7.2))
     key_loc(focus, 1800, (0.0, 0.0, 0.1))
 
     # Crocodile snaps helplessly right in front of the finished bridge!
-    key_loc(croc, 1501, (0.4, -1.85, WATER_Z - 0.03))
+    key_loc(croc, 1501, (0.35, -1.95, WATER_Z - 0.03))
     key_rot(jaw_u, 1565, (0, 0, 0))
     key_rot(jaw_u, 1584, (0, -0.58, 0))
     key_rot(jaw_u, 1605, (0, 0, 0))
@@ -1050,19 +1102,22 @@ def animate_all(actors):
         key_rot(w, 1501, (0, 0, 0))
         key_rot(w, 1695, (0, 22.0, 0))
 
-    # Excavator follows behind across the bridge
-    for f, ex_x in [(1501, -6.4), (1585, -4.0), (1645, -1.8), (1700, 0.0), (1765, 2.4)]:
+    # Excavator follows cleanly behind with raised boom (never touches trailer!)
+    key_rot(ex_boom, 1501, (0, -1.0, 0))
+    key_rot(ex_stick, 1501, (0, 1.25, 0))
+    key_rot(ex_bkt, 1501, (0, -0.35, 0))
+    for f, ex_x in [(1501, -6.8), (1590, -4.4), (1670, -1.6), (1740, 0.6), (1800, 2.2)]:
         arch = math.cos((ex_x / 2.25) * (math.pi / 2)) * 0.14 + 0.28 if abs(ex_x) < 2.15 else 0.0
         key_loc(ex, f, (ex_x, 0.0, arch))
 
     # Peanut workers dance & jump in celebration!
-    key_loc(chief, 1501, (-2.6, -1.35, 0.0))
-    key_loc(helper, 1501, (2.6, -1.35, 0.0))
+    key_loc(chief, 1501, (-2.65, -1.50, 0.0))
+    key_loc(helper, 1501, (2.65, -1.50, 0.0))
     for f in range(1520, 1790, 22):
-        key_loc(chief, f, (-2.6, -1.35, 0.0))
-        key_loc(chief, f + 10, (-2.6, -1.35, 0.42))
-        key_loc(helper, f, (2.6, -1.35, 0.0))
-        key_loc(helper, f + 10, (2.6, -1.35, 0.42))
+        key_loc(chief, f, (-2.65, -1.50, 0.0))
+        key_loc(chief, f + 10, (-2.65, -1.50, 0.42))
+        key_loc(helper, f, (2.65, -1.50, 0.0))
+        key_loc(helper, f + 10, (2.65, -1.50, 0.42))
 
 
 def main():
